@@ -20,7 +20,7 @@ winget install --id VideoLAN.VLC -e
 ```powershell
 .\.venv\Scripts\python.exe -m taste_radio.radio
 ```
-Keys: `s` skip · `l` like · `q` quit
+Keys: `s` skip · `a` ads · `l` like · `o` station list (type a number + Enter to jump, Esc closes) · `q` quit
 
 ## Test
 ```powershell

@@ -2,7 +2,7 @@
 
 Run: .\\.venv\\Scripts\\python.exe -m taste_radio.radio
 Keys: s = skip (switch now), a = ads (leave + report the station's title lag),
-      l = like, q = quit
+      l = like, o = open the station list (type a number + Enter to jump), q = quit
 """
 import os
 import sys
@@ -58,6 +58,8 @@ class Radio:
         self._last_frame = None       # last screen drawn (minus queue count)
         self.skipped = {}             # song key -> when you skipped it
         self.reported = set(db.ads_reports())  # station names whose title lags into ads
+        self.list_urls = None         # station list ([o]): urls in numbered order while open
+        self.list_input = ""          # digits typed so far in the station list
 
     def _song_changed(self, url, title):
         """Poller callback (worker thread): learn how often each station fits your taste."""
@@ -248,13 +250,64 @@ class Radio:
                     return
             self._log_play()
 
+    # ---- station list ([o]) --------------------------------------------------
+    def open_list(self):
+        """Number every station, best taste score first; the order stays fixed while open."""
+        def key(u):
+            s = self.scores.get(u)
+            return (s is None, -(s[0] if s else 0), self.order[u])
+        self.list_urls = sorted(self.by_url, key=key)
+        self.list_input = ""
+
+    def close_list(self):
+        self.list_urls, self.list_input = None, ""
+
+    def list_key(self, k):
+        """Keys while the station list is open: digits, Backspace, Enter, Esc/o."""
+        if k.isdigit():
+            if len(self.list_input) < len(str(len(self.list_urls))):
+                self.list_input += k
+        elif k == "\x08":                  # Backspace
+            self.list_input = self.list_input[:-1]
+        elif k in ("\x1b", "o"):           # Esc
+            self.close_list()
+        elif k in ("\r", "\n") and self.list_input:
+            n = int(self.list_input)
+            if not 1 <= n <= len(self.list_urls):
+                self.message = f"No station #{n}"
+                self.list_input = ""
+                return
+            self.jump(self.list_urls[n - 1])
+
+    def jump(self, url):
+        name = self.by_url[url]["name"]
+        verdict = self.scores.get(url, (0, "", None))[2]
+        if verdict == BLOCKED:
+            # it would leave again on the next tick anyway
+            self.message = f"Can't jump to {name}: it's playing an explicit song"
+            self.list_input = ""
+            return
+        self.close_list()
+        if url == self.current:
+            self.message = f"Already on {name}"
+            return
+        self.tune(url, f"jumped to {name}")
+
     def keys(self):
         if not msvcrt:
             return
         while msvcrt.kbhit():
-            k = msvcrt.getwch().lower()
+            k = msvcrt.getwch()
+            if k in ("\x00", "\xe0"):      # arrow/function keys send a second code: drop it
+                msvcrt.getwch()
+                continue
+            k = k.lower()
             if k == "q":
                 self.running = False
+            elif self.list_urls is not None:
+                self.list_key(k)
+            elif k == "o":
+                self.open_list()
             elif k == "s" and self.current:
                 a, t = split_title(self.cur_title)
                 if is_music(self.cur_title, self.by_url[self.current]["name"]):
@@ -286,16 +339,24 @@ class Radio:
                     f"Explicit: {v or 'n/a'}"]
         else:
             out.append("Not playing.")
-        out += ["", self.message, "", "Next up:"]
-        ranked = self._next_up(self.current)[:3]
-        for s, u, r in ranked:
-            out.append(f"  {s:4.2f}  {self.snap[u]['title'][:45]:45}  {self.by_url[u]['name'][:22]}  ({r})")
-        if not ranked:
-            out.append("  (no station is playing a profile match right now)")
+        out += ["", self.message, ""]
+        if self.list_urls is not None:
+            out += self._draw_list()
+        else:
+            out.append("Next up:")
+            ranked = self._next_up(self.current)[:3]
+            for s, u, r in ranked:
+                out.append(f"  {s:4.2f}  {self.snap[u]['title'][:45]:45}  {self.by_url[u]['name'][:22]}  ({r})")
+            if not ranked:
+                out.append("  (no station is playing a profile match right now)")
         live = sum(1 for v in self.snap.values() if v["title"])
         stats = (f"Profile: {len(self.profile)} artists from {self.profile.source}   "
                  f"Stations: {live}/{len(self.pool)} reporting   ")
-        out += ["", stats, "Keys: [s] skip  [a] ads  [l] like  [q] quit"]
+        if self.list_urls is not None:
+            keys = f"Jump to #: {self.list_input}_   [Enter] jump  [Esc/o] close  [q] quit"
+        else:
+            keys = "Keys: [s] skip  [a] ads  [l] like  [o] stations  [q] quit"
+        out += ["", stats, keys]
         # Only print when something changed; the queue count alone doesn't count
         frame = "\n".join(out)
         if frame == self._last_frame:
@@ -304,6 +365,19 @@ class Radio:
         out[-2] = stats + f"Explicit queue: {self.explicit._q.qsize()}"
         sys.stdout.write("\n".join(out) + "\n")
         sys.stdout.flush()
+
+    def _draw_list(self):
+        """Every station with what it's playing: '>' = on now, 'E' = explicit (can't jump)."""
+        out = ["All stations (best match first):"]
+        width = len(str(len(self.list_urls)))
+        for i, u in enumerate(self.list_urls, 1):
+            title = self.snap.get(u, {}).get("title")
+            s, r, v = self.scores.get(u, (None, "", None))
+            mark = ">" if u == self.current else ("E" if v == BLOCKED else " ")
+            score = f"{s:4.2f}" if s is not None else "  - "
+            out.append(f"{mark}{i:>{width}}. {score}  {(title or '(no info)')[:45]:45}  "
+                       f"{self.by_url[u]['name'][:22]:22}  {r[:30]}")
+        return out
 
     def run(self):
         self.poller.start()
