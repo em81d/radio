@@ -63,6 +63,11 @@ def split_title(stream_title):
     return None, None
 
 
+def drop_feat(artist):
+    """'A feat. B' -> 'A' (original spelling kept)."""
+    return _FEAT.sub("", artist or "").strip()
+
+
 def primary_artist(artist):
     """'A & B', 'A feat. B', 'A, B' -> 'a' (normalized first credited artist)."""
     a = _FEAT.sub("", artist or "")

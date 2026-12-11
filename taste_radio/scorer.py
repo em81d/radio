@@ -60,7 +60,7 @@ class Scorer:
         """(base score, reason) from the profile alone, ignoring explicit/freshness.
 
         The best of: 1.0 × exact song, 0.8 × artist weight, 0.5 × similar artist,
-        0.3 × genre-tag overlap.
+        0.3 × genre-tag overlap; minus a small penalty for songs/artists you've skipped.
         """
         options = []
         track = self.profile.track_bonus(artist, title)
@@ -78,7 +78,11 @@ class Scorer:
                 options.append((W_TAG * overlap, f"genre match: {tag}"))
         if not options:
             return 0.0, "no profile match"
-        return max(options, key=lambda x: x[0])
+        s, reason = max(options, key=lambda x: x[0])
+        penalty = self.profile.skip_penalty(artist, title)
+        if penalty:
+            s, reason = max(0.0, s - penalty), f"{reason}, skipped before (-{penalty:.2f})"
+        return s, reason
 
     def score(self, station, state, now=None):
         """(score, reason, explicit verdict) for one station's current song."""

@@ -38,6 +38,10 @@ artist; results are cached for 30 days.
 ```
 Keys: `s` skip · `a` ads · `l` like · `o` station list (type a number + Enter to jump, Esc closes) · `q` quit
 
+Likes and skips are saved in `taste_radio.db` and feed back into the profile right away:
+- **Like:** the song counts as "a song you love" (top score), and its artist moves up a step, to at least 0.6. An artist you like that isn't in the profile gets added, and the next `enrich` run finds artists similar to them.
+- **Skip:** a small penalty: −0.03 for that song and −0.01 for that artist per skip, capped at −0.15 and −0.10.
+
 ## Test
 ```powershell
 .\.venv\Scripts\python.exe -m taste_radio.nowplaying --test

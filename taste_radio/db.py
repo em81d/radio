@@ -80,6 +80,16 @@ def log_play(station, artist, title, score, reason, event="play"):
         c.commit()
 
 
+def feedback():
+    """[(event, artist, title)] for every like and skip of a real song, oldest first."""
+    c = conn()
+    with _lock:
+        return c.execute(
+            "SELECT event, artist, title FROM plays WHERE event IN ('like', 'skip') "
+            "AND artist IS NOT NULL AND artist != '' AND title IS NOT NULL AND title != '' "
+            "ORDER BY ts").fetchall()
+
+
 def get_lastfm(method, artist_key, max_age):
     c = conn()
     with _lock:

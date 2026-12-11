@@ -13,7 +13,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 from .musicbrainz import MetadataError, similar, top_tags
-from .profile import ENRICHMENT_JSON, PROFILE_JSON
+from .profile import ENRICHMENT_JSON, PROFILE_JSON, liked_artists
 from .util import normalize
 
 N_GENRES = 40
@@ -34,7 +34,14 @@ def build(top_n=300):
     # a short hand-written list: reward artists that several favorites point to
     consensus = data.get("source", {}).get("type") == "artist_list"
     top = list(profile.items())[:top_n]
-    known = {normalize(a) for a in profile}
+    known = {normalize(a) for a in profile} | {normalize(a) for a in data.get("aliases", {})}
+    # artists of songs liked on the radio that the profile doesn't have yet
+    liked = [(n, w) for n, w in liked_artists().items() if normalize(n) not in known]
+    if liked:
+        print(f"  + {len(liked)} artists from songs you liked: "
+              f"{', '.join(n for n, _ in liked[:8])}{' ...' if len(liked) > 8 else ''}")
+        top += liked
+        known |= {normalize(n) for n, _ in liked}
 
     done, failed = [0], []
 

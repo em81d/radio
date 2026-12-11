@@ -312,6 +312,8 @@ class Radio:
                 a, t = split_title(self.cur_title)
                 if is_music(self.cur_title, self.by_url[self.current]["name"]):
                     self.skipped[self._song_key(self.cur_title)] = time.time()
+                    if a and t:
+                        self.profile.add_skip(a, t)   # small lasting penalty (profile.py)
                 db.log_play(self.by_url[self.current]["name"], a, t, 0, "skipped", event="skip")
                 self.tune(self.best(self.current) or self.home(self.current), "skipped")
             elif k == "a" and self.current:
@@ -326,6 +328,8 @@ class Radio:
             elif k == "l" and self.current and self.cur_title:
                 a, t = split_title(self.cur_title)
                 db.log_play(self.by_url[self.current]["name"], a, t, 0, "liked", event="like")
+                if a and t:
+                    self.profile.add_like(a, t)       # now "a song you love" (profile.py)
                 self.message = f"Liked: {self.cur_title}"
 
     def draw(self):
