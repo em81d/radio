@@ -1,5 +1,7 @@
 # Taste Radio
 
+Basically, this app takes a summary of your music taste (either as a Spotify data export or a list of artists you like), creates a taste profile, and browses several hundred free online radio stations to find and stream currently playing music that fits your tastes. Intended as an alternative to streaming services that cost money, play ads, and/or sell your data. 
+
 ## Setup
 ```powershell
 python -m venv .venv
