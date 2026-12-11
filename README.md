@@ -16,6 +16,18 @@ winget install --id VideoLAN.VLC -e
 .\.venv\Scripts\python.exe -m taste_radio.enrich --top 500
 ```
 
+## Artist list → taste profile (no Spotify export)
+```powershell
+.\.venv\Scripts\python.exe -m taste_radio.profile_builder --artists artist_list.txt
+.\.venv\Scripts\python.exe -m taste_radio.profile_builder --artists artist_list.txt --ranked
+.\.venv\Scripts\python.exe -m taste_radio.enrich
+.\.venv\Scripts\python.exe -m taste_radio.stations --refresh
+```
+`artist_list.txt` uses the `seed_artists.txt` format (`Artist`, `Artist | 0.8`, `Artist - Title`);
+`A/B` lists two artists. Names are checked against Last.fm (needs the API key), and any it
+can't find are printed. `--ranked` treats the list as best-first (weights 1.0 down to 0.6).
+Similar artists that several listed artists point to get a bonus in `enrich`.
+
 ## Run
 ```powershell
 .\.venv\Scripts\python.exe -m taste_radio.radio

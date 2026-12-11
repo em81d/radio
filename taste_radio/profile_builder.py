@@ -1,7 +1,14 @@
-"""Build taste_profile.json from the Spotify export in raw_export/.
+"""Build taste_profile.json from the Spotify export in raw_export/, or from a list of artists.
 
 python -m taste_radio.profile_builder            build + show top 30 artists, top 20 tracks
 python -m taste_radio.profile_builder --top 100  show more
+python -m taste_radio.profile_builder --artists artist_list.txt            from a list
+python -m taste_radio.profile_builder --artists artist_list.txt --ranked   list is in
+                                                 order of preference (1.0 down to 0.6)
+
+Artist list format (same as seed_artists.txt): one artist per line, optional "| 0.8"
+weight, "Artist - Title" for a favorite song, "#" for comments. "A/B" lists two artists.
+Names are checked against Last.fm, which fixes spelling and capitalization.
 
 Artist weight (each signal log-scaled to 0-1):
   0.25 listening  hours in the 1-year history (plays < 30 s count as skips)
@@ -18,10 +25,13 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from .config import ROOT
-from .profile import PROFILE_JSON
+from .lastfm import LastfmError, artist_info
+from .profile import PROFILE_JSON, parse_seed_lines
 from .util import clean_title, normalize
 
 EXPORT_DIR = ROOT / "raw_export"
@@ -190,12 +200,118 @@ class Builder:
                 "artists": artists, "tracks": track_list, "artist_details": artist_details}
 
 
+RANKED_MIN = 0.6     # --ranked: weight of the last artist in the list
+
+
+def build_from_list(path, ranked=False):
+    """Profile from a hand-written artist list, with names checked against Last.fm."""
+    # 1. unique artists in list order: norm -> {typed, pos, weight}
+    entries, tracks = {}, {}
+    for a, t, w in parse_seed_lines(Path(path)):
+        names = [a] if t else [p.strip() for p in a.split("/") if p.strip()]
+        for name in names:
+            key = normalize(name)
+            if not key:
+                continue
+            e = entries.setdefault(key, {"typed": name, "pos": len(entries), "weight": None})
+            if w is not None:
+                e["weight"] = max(e["weight"] or 0.0, w)
+        if t:
+            tk = (normalize(a), normalize(clean_title(t)))
+            tracks[tk] = {"artist": a, "title": clean_title(t),
+                          "weight": max(tracks.get(tk, {}).get("weight", 0), 1.0 if w is None else w)}
+    if not entries:
+        raise SystemExit(f"{path} has no artists")
+    n = len(entries)
+    for e in entries.values():
+        if e["weight"] is None:
+            e["weight"] = 1.0 - (1.0 - RANKED_MIN) * e["pos"] / max(n - 1, 1) if ranked else 1.0
+
+    # 2. Last.fm spelling check
+    def lookup(e):
+        try:
+            return e, artist_info(e["typed"]), None
+        except LastfmError as err:
+            return e, None, str(err)
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(lookup, sorted(entries.values(), key=lambda e: e["pos"])))
+
+    # 3. merge entries that Last.fm resolves to the same artist
+    merged, not_found, failed = {}, [], []
+    for e, info, err in results:
+        if err:
+            failed.append((e["typed"], err))
+        elif info is None:
+            not_found.append(e["typed"])
+        name = info["name"] if info else e["typed"]
+        m = merged.setdefault(normalize(name), {"name": name, "pos": e["pos"], "weight": 0.0,
+                                                "typed": [], "listeners": (info or {}).get("listeners")})
+        m["weight"] = max(m["weight"], e["weight"])
+        m["pos"] = min(m["pos"], e["pos"])
+        m["typed"].append(e["typed"])
+
+    ordered = sorted(merged.values(), key=lambda m: (-m["weight"], m["pos"]))
+    artists = {m["name"]: round(m["weight"], 4) for m in ordered}
+    details = {m["name"]: {"typed": " / ".join(m["typed"]), "listeners": m["listeners"]}
+               for m in ordered}
+
+    # 4. aliases: what you typed (if Last.fm renamed it) and names without a leading "The"
+    known = {normalize(a) for a in artists}
+    aliases = {}
+    for m in ordered:
+        candidates = list(m["typed"])
+        if m["name"].lower().startswith("the "):
+            candidates.append(m["name"][4:])
+        for alias in candidates:
+            k = normalize(alias)
+            if k and k not in known and k not in {normalize(x) for x in aliases}:
+                aliases[alias] = m["name"]
+
+    track_list = sorted(tracks.values(), key=lambda x: -x["weight"])
+    return {"built_at": time.strftime("%Y-%m-%d %H:%M"),
+            "source": {"type": "artist_list", "file": Path(path).name, "listed": n,
+                       "unique": len(artists), "ranked": ranked,
+                       "not_found": not_found, "lookup_failed": [f[0] for f in failed]},
+            "weights": {"list": 1.0},
+            "artists": artists, "tracks": track_list, "artist_details": details,
+            "aliases": aliases}, failed
+
+
+def main_list(path, ranked, n):
+    if not Path(path).exists():
+        sys.exit(f"{path} not found")
+    profile, failed = build_from_list(path, ranked)
+    PROFILE_JSON.write_text(json.dumps(profile, indent=1, ensure_ascii=False), encoding="utf-8")
+    s = profile["source"]
+    print(f"{s['file']}: {s['listed']} unique names -> {s['unique']} artists"
+          f"{' (ranked)' if ranked else ''}, {len(profile['tracks'])} favorite tracks, "
+          f"{len(profile['aliases'])} aliases\n")
+    print(f"{'#':>3}  {'weight':>6}  {'artist':32} {'typed as':28} {'listeners':>10}")
+    for i, (name, w) in enumerate(list(profile["artists"].items())[:n], 1):
+        d = profile["artist_details"][name]
+        lis = f"{d['listeners']:,}" if d["listeners"] is not None else "?"
+        typed = "" if d["typed"] == name else d["typed"]
+        print(f"{i:>3}  {w:6.3f}  {name[:32]:32} {typed[:28]:28} {lis:>10}")
+    if s["not_found"]:
+        print(f"\nNot found on Last.fm (check spelling): {', '.join(s['not_found'])}")
+    if failed:
+        print(f"\n{len(failed)} of {s['listed']} Last.fm lookups failed, so those names are "
+              f"kept as typed. First error: {failed[0][1]}")
+    print(f"\nSaved {PROFILE_JSON.name}. Next: python -m taste_radio.enrich")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    n = int(sys.argv[sys.argv.index("--top") + 1]) if "--top" in sys.argv else 30
+    if "--artists" in sys.argv:
+        i = sys.argv.index("--artists") + 1
+        if i >= len(sys.argv):
+            sys.exit("usage: --artists <file>")
+        return main_list(sys.argv[i], "--ranked" in sys.argv, max(n, 200))
     if not EXPORT_DIR.exists():
         sys.exit("raw_export/ not found: extract my_spotify_data.zip there first.")
-    n = int(sys.argv[sys.argv.index("--top") + 1]) if "--top" in sys.argv else 30
     profile = Builder().build()
     PROFILE_JSON.write_text(json.dumps(profile, indent=1, ensure_ascii=False), encoding="utf-8")
 

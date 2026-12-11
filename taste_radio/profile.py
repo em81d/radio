@@ -66,27 +66,40 @@ class Profile:
         return len(self.artists)
 
 
-def load_seed(path=SEED_ARTISTS_FILE):
-    artists, tracks = {}, {}
-    if not path.exists():
-        return Profile(source="none")
+def parse_seed_lines(path):
+    """[(artist, title or None, weight or None)] in file order.
+
+    Format: 'Artist', 'Artist | 0.8', 'Artist - Title'; '#' starts a comment line.
+    weight is None when the line doesn't give one.
+    """
+    out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         name, _, w = line.partition("|")
         try:
-            weight = max(0.0, min(1.0, float(w))) if w.strip() else 1.0
+            weight = max(0.0, min(1.0, float(w))) if w.strip() else None
         except ValueError:
-            weight = 1.0
+            weight = None
         name = name.strip()
         a, t = split_title(name)
-        if a:
+        out.append((a, t, weight) if a else (name, None, weight))
+    return out
+
+
+def load_seed(path=SEED_ARTISTS_FILE):
+    artists, tracks = {}, {}
+    if not path.exists():
+        return Profile(source="none")
+    for a, t, weight in parse_seed_lines(path):
+        weight = 1.0 if weight is None else weight
+        if t:
             tracks[(normalize(a), normalize(clean_title(t)))] = weight
             key = primary_artist(a)
             artists[key] = max(artists.get(key, (0, a)), (weight, a))
         else:
-            artists[normalize(name)] = (weight, name)
+            artists[normalize(a)] = (weight, a)
     return Profile(artists, tracks, source="seed_artists.txt")
 
 
@@ -97,6 +110,11 @@ def load_profile():
         return seed
     data = json.loads(PROFILE_JSON.read_text(encoding="utf-8"))
     artists = {normalize(a): (w, a) for a, w in data.get("artists", {}).items()}
+    # alternate spellings stations use, e.g. "Lumineers" for "The Lumineers"
+    for alias, canonical in data.get("aliases", {}).items():
+        key, target = normalize(alias), normalize(canonical)
+        if key and key not in artists and target in artists:
+            artists[key] = artists[target]
     tracks = {}
     for t in data.get("tracks", []):
         key = (normalize(t["artist"]), normalize(clean_title(t["title"])))

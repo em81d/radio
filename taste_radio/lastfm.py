@@ -111,6 +111,16 @@ def similar(artist, limit=100):
     return [tuple(x) for x in _cached("similar", artist, fetch)]
 
 
+def artist_info(artist):
+    """{"name": Last.fm's corrected name, "listeners": int}, or None if unknown."""
+    def fetch(key):
+        a = (_call("artist.getinfo", artist=artist) or {}).get("artist")
+        if not a or not a.get("name"):
+            return None
+        return {"name": a["name"], "listeners": int(a.get("stats", {}).get("listeners", 0) or 0)}
+    return _cached("info", artist, fetch)
+
+
 def cached_tags(artist):
     """Tags if already cached, else None (never makes a network call)."""
     hit = db.get_lastfm("tags", normalize(artist), MAX_AGE)
