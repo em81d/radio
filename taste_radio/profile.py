@@ -17,7 +17,7 @@ class Profile:
     def __init__(self, artists=None, tracks=None, source="", genres=None, similar=None):
         self.artists = artists or {}   # normalized artist -> (weight 0-1, display name)
         self.tracks = tracks or {}     # (normalized artist, normalized title) -> weight
-        self.genres = genres or {}     # cleaned Last.fm tag -> weight 0-1
+        self.genres = genres or {}     # cleaned MusicBrainz tag -> weight 0-1
         self.similar = similar or {}   # normalized artist -> (score 0-1, display name, via)
         self.source = source
 
@@ -132,5 +132,5 @@ def load_profile():
         genres = enr.get("genres", {})
         similar = {normalize(name): (v["score"], name, v["via"])
                    for name, v in enr.get("similar", {}).items()}
-        source += " + Last.fm"
+        source += " + MusicBrainz"
     return Profile(artists, tracks, source=source, genres=genres, similar=similar)

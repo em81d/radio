@@ -17,7 +17,7 @@ import requests
 from . import db
 from .config import (CLEAN_STATIONS_FILE, CONFIG, DIRTY_STATIONS_FILE, POOL_FILE,
                      STATIONS_FILE)
-from .lastfm import clean_tag
+from .musicbrainz import clean_tag
 from .nowplaying import fetch_title, is_music
 from .profile import load_profile
 from .scorer import W_ARTIST, Scorer
@@ -26,7 +26,7 @@ from .util import normalize, split_title
 POOL_MAX_AGE = 24 * 3600
 SKIP_GENRES = {"CHRISTMAS"}
 MIN_SONGS_FOR_RATE = 10        # songs seen before a station's match rate counts
-# Used only without Last.fm enrichment
+# Used only without enrichment
 DEFAULT_TAGS = ["indie", "alternative", "pop", "rock", "folk", "hip hop", "rnb",
                 "electronic", "chillout", "jazz", "soul", "country"]
 RADIO_BROWSER_MIRRORS = ["https://de1.api.radio-browser.info", "https://nl1.api.radio-browser.info",
@@ -218,7 +218,7 @@ def build_pool(n=None, use_radio_browser=True, verbose=True):
     rel = Relevance()
     candidates = load_from_file()
     if not rel.profile.genres:
-        # no Last.fm enrichment yet: fall back to a varied pool
+        # no enrichment yet: fall back to a varied pool
         return _build_varied(candidates, n, verbose)
 
     top_genres = list(rel.profile.genres)[:15]

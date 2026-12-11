@@ -8,7 +8,7 @@ python -m taste_radio.profile_builder --artists artist_list.txt --ranked   list 
 
 Artist list format (same as seed_artists.txt): one artist per line, optional "| 0.8"
 weight, "Artist - Title" for a favorite song, "#" for comments. "A/B" lists two artists.
-Names are checked against Last.fm, which fixes spelling and capitalization.
+Names are checked against MusicBrainz, which fixes spelling and capitalization.
 
 Artist weight (each signal log-scaled to 0-1):
   0.25 listening  hours in the 1-year history (plays < 30 s count as skips)
@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .config import ROOT
-from .lastfm import LastfmError, artist_info
+from .musicbrainz import MetadataError, artist_info
 from .profile import PROFILE_JSON, parse_seed_lines
 from .util import clean_title, normalize
 
@@ -204,7 +204,7 @@ RANKED_MIN = 0.6     # --ranked: weight of the last artist in the list
 
 
 def build_from_list(path, ranked=False):
-    """Profile from a hand-written artist list, with names checked against Last.fm."""
+    """Profile from a hand-written artist list, with names checked against MusicBrainz."""
     # 1. unique artists in list order: norm -> {typed, pos, weight}
     entries, tracks = {}, {}
     for a, t, w in parse_seed_lines(Path(path)):
@@ -227,17 +227,17 @@ def build_from_list(path, ranked=False):
         if e["weight"] is None:
             e["weight"] = 1.0 - (1.0 - RANKED_MIN) * e["pos"] / max(n - 1, 1) if ranked else 1.0
 
-    # 2. Last.fm spelling check
+    # 2. MusicBrainz spelling check (about 1 request per second)
     def lookup(e):
         try:
             return e, artist_info(e["typed"]), None
-        except LastfmError as err:
+        except MetadataError as err:
             return e, None, str(err)
 
     with ThreadPoolExecutor(max_workers=4) as ex:
         results = list(ex.map(lookup, sorted(entries.values(), key=lambda e: e["pos"])))
 
-    # 3. merge entries that Last.fm resolves to the same artist
+    # 3. merge entries that MusicBrainz resolves to the same artist
     merged, not_found, failed = {}, [], []
     for e, info, err in results:
         if err:
@@ -246,17 +246,17 @@ def build_from_list(path, ranked=False):
             not_found.append(e["typed"])
         name = info["name"] if info else e["typed"]
         m = merged.setdefault(normalize(name), {"name": name, "pos": e["pos"], "weight": 0.0,
-                                                "typed": [], "listeners": (info or {}).get("listeners")})
+                                                "typed": [], "about": (info or {}).get("about", "")})
         m["weight"] = max(m["weight"], e["weight"])
         m["pos"] = min(m["pos"], e["pos"])
         m["typed"].append(e["typed"])
 
     ordered = sorted(merged.values(), key=lambda m: (-m["weight"], m["pos"]))
     artists = {m["name"]: round(m["weight"], 4) for m in ordered}
-    details = {m["name"]: {"typed": " / ".join(m["typed"]), "listeners": m["listeners"]}
+    details = {m["name"]: {"typed": " / ".join(m["typed"]), "about": m["about"]}
                for m in ordered}
 
-    # 4. aliases: what you typed (if Last.fm renamed it) and names without a leading "The"
+    # 4. aliases: what you typed (if MusicBrainz renamed it) and names without a leading "The"
     known = {normalize(a) for a in artists}
     aliases = {}
     for m in ordered:
@@ -287,16 +287,15 @@ def main_list(path, ranked, n):
     print(f"{s['file']}: {s['listed']} unique names -> {s['unique']} artists"
           f"{' (ranked)' if ranked else ''}, {len(profile['tracks'])} favorite tracks, "
           f"{len(profile['aliases'])} aliases\n")
-    print(f"{'#':>3}  {'weight':>6}  {'artist':32} {'typed as':28} {'listeners':>10}")
+    print(f"{'#':>3}  {'weight':>6}  {'artist':32} {'typed as (if renamed)':24} MusicBrainz note")
     for i, (name, w) in enumerate(list(profile["artists"].items())[:n], 1):
         d = profile["artist_details"][name]
-        lis = f"{d['listeners']:,}" if d["listeners"] is not None else "?"
-        typed = "" if d["typed"] == name else d["typed"]
-        print(f"{i:>3}  {w:6.3f}  {name[:32]:32} {typed[:28]:28} {lis:>10}")
+        typed = "" if normalize(d["typed"]) == normalize(name) else d["typed"]
+        print(f"{i:>3}  {w:6.3f}  {name[:32]:32} {typed[:24]:24} {d['about'][:40]}")
     if s["not_found"]:
-        print(f"\nNot found on Last.fm (check spelling): {', '.join(s['not_found'])}")
+        print(f"\nNot found on MusicBrainz (check spelling): {', '.join(s['not_found'])}")
     if failed:
-        print(f"\n{len(failed)} of {s['listed']} Last.fm lookups failed, so those names are "
+        print(f"\n{len(failed)} of {s['listed']} MusicBrainz lookups failed, so those names are "
               f"kept as typed. First error: {failed[0][1]}")
     print(f"\nSaved {PROFILE_JSON.name}. Next: python -m taste_radio.enrich")
 

@@ -3,7 +3,7 @@ import time
 
 from . import db
 from .explicit import ALLOWED, PENDING
-from .lastfm import cached_tags
+from .musicbrainz import cached_tags
 from .nowplaying import is_music
 from .util import normalize, primary_artist, split_title
 
@@ -19,7 +19,7 @@ class Scorer:
     def __init__(self, profile, explicit, tag_lookup=None):
         self.profile = profile
         self.explicit = explicit
-        self.tag_lookup = tag_lookup      # lastfm.TagLookup for artists not in the profile
+        self.tag_lookup = tag_lookup      # musicbrainz.TagLookup for artists not in the profile
         self._tag_memo = {}
         self._recent = (0.0, set(), {})
 
@@ -44,7 +44,7 @@ class Scorer:
         artists[pa] = artists.get(pa, 0) + 1
 
     def _tags(self, artist):
-        """Cached Last.fm tags for an artist; queues a background lookup if missing."""
+        """Cached MusicBrainz tags for an artist; queues a background lookup if missing."""
         key = normalize(artist)
         if key in self._tag_memo:
             return self._tag_memo[key]

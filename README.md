@@ -24,9 +24,13 @@ winget install --id VideoLAN.VLC -e
 .\.venv\Scripts\python.exe -m taste_radio.stations --refresh
 ```
 `artist_list.txt` uses the `seed_artists.txt` format (`Artist`, `Artist | 0.8`, `Artist - Title`);
-`A/B` lists two artists. Names are checked against Last.fm (needs the API key), and any it
-can't find are printed. `--ranked` treats the list as best-first (weights 1.0 down to 0.6).
-Similar artists that several listed artists point to get a bonus in `enrich`.
+`A/B` lists two artists. Names are checked against MusicBrainz, and any it can't find are
+printed. `--ranked` treats the list as best-first (weights 1.0 down to 0.6). Similar artists
+that several listed artists strongly point to get a bonus in `enrich`.
+
+Genres come from MusicBrainz and similar artists from ListenBrainz: free, no account or key.
+MusicBrainz allows about 1 request per second, so a first build or enrich takes ~2 s per
+artist; results are cached for 30 days.
 
 ## Run
 ```powershell
@@ -59,8 +63,9 @@ Keys: `s` skip · `a` ads · `l` like · `o` station list (type a number + Enter
 | `config.toml` | see below |
 
 ```toml
-[lastfm]
-api_key = "..."
+[musicbrainz]
+contact = "you@example.com"   # email or URL, sent in the User-Agent as MusicBrainz asks
+version = "TasteRadio/0.2"
 
 [explicit]
 unknown_explicit = "allow"   # or "block"

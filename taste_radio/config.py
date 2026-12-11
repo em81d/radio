@@ -20,6 +20,8 @@ DEFAULTS = {
     "score_threshold": 0.2,
     "pool_size": 60,
     "volume": 80,
+    "contact": "",                 # email or URL sent to MusicBrainz in the User-Agent
+    "version": "TasteRadio/0.2",   # app name/version sent in the User-Agent
 }
 
 
@@ -29,11 +31,10 @@ def _load():
     if path.exists():
         with open(path, "rb") as f:
             data = tomllib.load(f)
-        # Accept both a flat file (api_key = ...) and [lastfm]/[explicit]/[radio] sections
-        cfg["lastfm_api_key"] = (data.get("lastfm", {}).get("api_key")
-                                 or data.get("lastfm_api_key") or data.get("api_key"))
+        # Accept both a flat file and [musicbrainz]/[explicit]/[radio] sections
         flat = {k: v for k, v in data.items() if not isinstance(v, dict)}
-        for section in (flat, data.get("explicit", {}), data.get("radio", {})):
+        for section in (flat, data.get("musicbrainz", {}), data.get("explicit", {}),
+                        data.get("radio", {})):
             for k, v in section.items():
                 if k in DEFAULTS:
                     cfg[k] = v
@@ -45,8 +46,7 @@ def _load():
 CONFIG = _load()
 
 
-def lastfm_key():
-    key = CONFIG.get("lastfm_api_key")
-    if not key:
-        raise SystemExit('No Last.fm API key: add  api_key = "..."  to config.toml')
-    return key
+def user_agent():
+    """'TasteRadio/0.2 ( contact )', as MusicBrainz asks; no contact part if none is set."""
+    contact = str(CONFIG.get("contact") or "").strip()
+    return f"{CONFIG['version']} ( {contact} )" if contact else CONFIG["version"]

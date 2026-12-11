@@ -11,7 +11,7 @@ import time
 from . import db
 from .config import CONFIG
 from .explicit import ALLOWED, BLOCKED, ExplicitChecker
-from .lastfm import TagLookup
+from .musicbrainz import TagLookup
 from .nowplaying import Poller, is_music
 from .player import Player
 from .profile import load_profile
@@ -41,7 +41,7 @@ class Radio:
         self.by_url = {s["url"]: s for s in self.pool}
         self.order = {s["url"]: i for i, s in enumerate(self.pool)}
         self.explicit = ExplicitChecker()
-        self.tags = TagLookup() if self.profile.genres and CONFIG.get("lastfm_api_key") else None
+        self.tags = TagLookup() if self.profile.genres else None
         self.scorer = Scorer(self.profile, self.explicit, self.tags)
         self.player = Player(volume=CONFIG["volume"])
         self.poller = Poller(self.pool, CONFIG["poll_interval"], CONFIG["current_poll_interval"],
